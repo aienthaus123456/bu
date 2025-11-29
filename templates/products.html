@@ -1,0 +1,432 @@
+{% extends "base.html" %}
+
+{% block title %}Products - AI Product Scanner{% endblock %}
+
+{% block content %}
+<div class="products-container">
+    <div class="page-header">
+        <h1>Product Management</h1>
+        <button class="btn btn-success" onclick="showAddProductModal()">
+            <span class="icon">➕</span> Add Product
+        </button>
+    </div>
+
+    <!-- Search Bar -->
+    <div class="search-bar">
+        <input type="text" id="search-input" placeholder="Search products by name, SKU, or category..." onkeyup="searchProducts()">
+    </div>
+
+    <!-- Products Grid -->
+    <div id="products-grid" class="products-grid">
+        {% if products %}
+            {% for product in products %}
+            <div class="product-card" data-id="{{ product.id }}">
+                <div class="product-image-placeholder" onclick="viewProduct({{ product.id }})">
+                    <span class="icon">📦</span>
+                </div>
+                <div class="product-info">
+                    <h3>{{ product.name }}</h3>
+                    {% if product.sku %}<p class="sku">SKU: {{ product.sku }}</p>{% endif %}
+                    {% if product.price %}<p class="price">${{ "%.2f"|format(product.price) }}</p>{% endif %}
+                    {% if product.category %}<span class="category-tag">{{ product.category }}</span>{% endif %}
+                </div>
+                <div class="product-actions">
+                    <button class="btn btn-sm btn-primary" onclick="viewProduct({{ product.id }})">
+                        View/Edit
+                    </button>
+                    <button class="btn btn-sm btn-danger" onclick="deleteProduct({{ product.id }}, '{{ product.name }}')">
+                        Delete
+                    </button>
+                </div>
+            </div>
+            {% endfor %}
+        {% else %}
+            <div class="empty-state">
+                <span class="icon large">📦</span>
+                <h3>No Products Yet</h3>
+                <p>Add your first product to get started with AI scanning.</p>
+                <button class="btn btn-success" onclick="showAddProductModal()">
+                    Add Your First Product
+                </button>
+            </div>
+        {% endif %}
+    </div>
+</div>
+
+<!-- Add Product Modal -->
+<div id="add-product-modal" class="modal" style="display: none;">
+    <div class="modal-content modal-large">
+        <span class="close-btn" onclick="closeAddProductModal()">&times;</span>
+        <h2>Add New Product</h2>
+        <form id="add-product-form" onsubmit="submitAddProduct(event)">
+            <div class="form-row">
+                <div class="form-group">
+                    <label for="new-product-name">Product Name *</label>
+                    <input type="text" id="new-product-name" name="name" required>
+                </div>
+                <div class="form-group">
+                    <label for="new-product-sku">SKU / Barcode</label>
+                    <input type="text" id="new-product-sku" name="sku">
+                </div>
+            </div>
+            <div class="form-row">
+                <div class="form-group">
+                    <label for="new-product-price">Price</label>
+                    <input type="number" id="new-product-price" name="price" step="0.01" min="0">
+                </div>
+                <div class="form-group">
+                    <label for="new-product-category">Category</label>
+                    <input type="text" id="new-product-category" name="category">
+                </div>
+            </div>
+            <div class="form-group">
+                <label for="new-product-description">Description</label>
+                <textarea id="new-product-description" name="description" rows="3"></textarea>
+            </div>
+            <div class="form-group">
+                <label>Product Images (for AI training)</label>
+                <div class="image-upload-area" id="image-upload-area">
+                    <input type="file" id="new-product-images" accept="image/*" multiple onchange="previewImages(event)">
+                    <p>Click or drag images here</p>
+                    <p class="hint">Upload multiple images from different angles for better recognition</p>
+                </div>
+                <div id="image-previews" class="image-previews"></div>
+            </div>
+            <button type="submit" class="btn btn-success btn-block">Create Product</button>
+        </form>
+    </div>
+</div>
+
+<!-- View/Edit Product Modal -->
+<div id="view-product-modal" class="modal" style="display: none;">
+    <div class="modal-content modal-large">
+        <span class="close-btn" onclick="closeViewProductModal()">&times;</span>
+        <h2 id="view-product-title">Product Details</h2>
+        <div id="view-product-content">
+            <!-- Content loaded dynamically -->
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    let selectedImages = [];
+
+    function showAddProductModal() {
+        document.getElementById('add-product-modal').style.display = 'flex';
+    }
+
+    function closeAddProductModal() {
+        document.getElementById('add-product-modal').style.display = 'none';
+        document.getElementById('add-product-form').reset();
+        document.getElementById('image-previews').innerHTML = '';
+        selectedImages = [];
+    }
+
+    function closeViewProductModal() {
+        document.getElementById('view-product-modal').style.display = 'none';
+    }
+
+    function previewImages(event) {
+        const files = event.target.files;
+        const previewsContainer = document.getElementById('image-previews');
+
+        for (let file of files) {
+            selectedImages.push(file);
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                const div = document.createElement('div');
+                div.className = 'image-preview';
+                div.innerHTML = `
+                    <img src="${e.target.result}" alt="Preview">
+                    <span class="remove-btn" onclick="removeImage(${selectedImages.length - 1}, this)">&times;</span>
+                `;
+                previewsContainer.appendChild(div);
+            }
+            reader.readAsDataURL(file);
+        }
+    }
+
+    function removeImage(index, element) {
+        selectedImages.splice(index, 1);
+        element.parentElement.remove();
+    }
+
+    async function submitAddProduct(event) {
+        event.preventDefault();
+
+        const name = document.getElementById('new-product-name').value;
+        const sku = document.getElementById('new-product-sku').value;
+        const price = document.getElementById('new-product-price').value;
+        const category = document.getElementById('new-product-category').value;
+        const description = document.getElementById('new-product-description').value;
+
+        try {
+            // First create the product
+            const productResponse = await fetch('/api/products', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    name: name,
+                    sku: sku || null,
+                    price: price ? parseFloat(price) : null,
+                    category: category || null,
+                    description: description || null
+                })
+            });
+
+            const productData = await productResponse.json();
+
+            if (!productData.success) {
+                throw new Error(productData.detail || 'Failed to create product');
+            }
+
+            const productId = productData.product_id;
+
+            // Upload images
+            for (let image of selectedImages) {
+                const formData = new FormData();
+                formData.append('image', image);
+
+                await fetch(`/api/products/${productId}/images`, {
+                    method: 'POST',
+                    body: formData
+                });
+            }
+
+            alert('Product created successfully!');
+            closeAddProductModal();
+            location.reload();
+
+        } catch (error) {
+            console.error('Error:', error);
+            alert('Error creating product: ' + error.message);
+        }
+    }
+
+    async function viewProduct(productId) {
+        try {
+            const response = await fetch(`/api/products/${productId}`);
+            const product = await response.json();
+
+            document.getElementById('view-product-title').textContent = product.name;
+
+            let imagesHtml = '';
+            if (product.images && product.images.length > 0) {
+                imagesHtml = '<div class="product-images-grid">';
+                product.images.forEach(img => {
+                    imagesHtml += `
+                        <div class="product-image-item">
+                            <img src="/images/${img.image_path}" alt="${product.name}">
+                            <button class="btn btn-sm btn-danger" onclick="deleteImage(${img.id}, ${productId})">Delete</button>
+                        </div>
+                    `;
+                });
+                imagesHtml += '</div>';
+            } else {
+                imagesHtml = '<p class="no-images">No images uploaded yet</p>';
+            }
+
+            document.getElementById('view-product-content').innerHTML = `
+                <form id="edit-product-form" onsubmit="updateProduct(event, ${productId})">
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label>Product Name *</label>
+                            <input type="text" name="name" value="${product.name}" required>
+                        </div>
+                        <div class="form-group">
+                            <label>SKU</label>
+                            <input type="text" name="sku" value="${product.sku || ''}">
+                        </div>
+                    </div>
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label>Price</label>
+                            <input type="number" name="price" step="0.01" value="${product.price || ''}">
+                        </div>
+                        <div class="form-group">
+                            <label>Category</label>
+                            <input type="text" name="category" value="${product.category || ''}">
+                        </div>
+                    </div>
+                    <div class="form-group">
+                        <label>Description</label>
+                        <textarea name="description" rows="3">${product.description || ''}</textarea>
+                    </div>
+                    <button type="submit" class="btn btn-primary">Update Product</button>
+                </form>
+
+                <hr>
+
+                <h3>Training Images</h3>
+                <p class="hint">Add more images to improve recognition accuracy</p>
+                ${imagesHtml}
+
+                <div class="form-group">
+                    <label class="btn btn-secondary">
+                        <span class="icon">📷</span> Add More Images
+                        <input type="file" accept="image/*" multiple onchange="uploadMoreImages(event, ${productId})" hidden>
+                    </label>
+                </div>
+            `;
+
+            document.getElementById('view-product-modal').style.display = 'flex';
+
+        } catch (error) {
+            console.error('Error:', error);
+            alert('Error loading product details');
+        }
+    }
+
+    async function updateProduct(event, productId) {
+        event.preventDefault();
+        const form = event.target;
+        const formData = new FormData(form);
+
+        try {
+            const response = await fetch(`/api/products/${productId}`, {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    name: formData.get('name'),
+                    sku: formData.get('sku') || null,
+                    price: formData.get('price') ? parseFloat(formData.get('price')) : null,
+                    category: formData.get('category') || null,
+                    description: formData.get('description') || null
+                })
+            });
+
+            const data = await response.json();
+
+            if (data.success) {
+                alert('Product updated successfully!');
+                location.reload();
+            } else {
+                throw new Error(data.detail || 'Failed to update product');
+            }
+        } catch (error) {
+            console.error('Error:', error);
+            alert('Error updating product: ' + error.message);
+        }
+    }
+
+    async function uploadMoreImages(event, productId) {
+        const files = event.target.files;
+
+        for (let file of files) {
+            const formData = new FormData();
+            formData.append('image', file);
+
+            try {
+                await fetch(`/api/products/${productId}/images`, {
+                    method: 'POST',
+                    body: formData
+                });
+            } catch (error) {
+                console.error('Error uploading image:', error);
+            }
+        }
+
+        alert('Images uploaded successfully!');
+        viewProduct(productId); // Refresh modal
+    }
+
+    async function deleteImage(imageId, productId) {
+        if (!confirm('Are you sure you want to delete this image?')) return;
+
+        try {
+            await fetch(`/api/images/${imageId}`, { method: 'DELETE' });
+            viewProduct(productId); // Refresh modal
+        } catch (error) {
+            console.error('Error:', error);
+            alert('Error deleting image');
+        }
+    }
+
+    async function deleteProduct(productId, productName) {
+        if (!confirm(`Are you sure you want to delete "${productName}"?\n\nThis will also delete all training images.`)) return;
+
+        try {
+            const response = await fetch(`/api/products/${productId}`, { method: 'DELETE' });
+            const data = await response.json();
+
+            if (data.success) {
+                document.querySelector(`.product-card[data-id="${productId}"]`).remove();
+
+                // Check if no products left
+                const grid = document.getElementById('products-grid');
+                if (grid.querySelectorAll('.product-card').length === 0) {
+                    location.reload();
+                }
+            } else {
+                throw new Error(data.detail || 'Failed to delete product');
+            }
+        } catch (error) {
+            console.error('Error:', error);
+            alert('Error deleting product: ' + error.message);
+        }
+    }
+
+    async function searchProducts() {
+        const query = document.getElementById('search-input').value.trim();
+
+        try {
+            const response = await fetch(`/api/products${query ? '?search=' + encodeURIComponent(query) : ''}`);
+            const data = await response.json();
+
+            const grid = document.getElementById('products-grid');
+
+            if (data.products.length === 0) {
+                grid.innerHTML = `
+                    <div class="empty-state">
+                        <span class="icon large">🔍</span>
+                        <h3>No Products Found</h3>
+                        <p>Try a different search term</p>
+                    </div>
+                `;
+                return;
+            }
+
+            let html = '';
+            data.products.forEach(product => {
+                html += `
+                    <div class="product-card" data-id="${product.id}">
+                        <div class="product-image-placeholder" onclick="viewProduct(${product.id})">
+                            <span class="icon">📦</span>
+                        </div>
+                        <div class="product-info">
+                            <h3>${product.name}</h3>
+                            ${product.sku ? `<p class="sku">SKU: ${product.sku}</p>` : ''}
+                            ${product.price ? `<p class="price">$${product.price.toFixed(2)}</p>` : ''}
+                            ${product.category ? `<span class="category-tag">${product.category}</span>` : ''}
+                        </div>
+                        <div class="product-actions">
+                            <button class="btn btn-sm btn-primary" onclick="viewProduct(${product.id})">
+                                View/Edit
+                            </button>
+                            <button class="btn btn-sm btn-danger" onclick="deleteProduct(${product.id}, '${product.name}')">
+                                Delete
+                            </button>
+                        </div>
+                    </div>
+                `;
+            });
+
+            grid.innerHTML = html;
+
+        } catch (error) {
+            console.error('Error:', error);
+        }
+    }
+
+    // Close modals when clicking outside
+    window.onclick = function(event) {
+        const addModal = document.getElementById('add-product-modal');
+        const viewModal = document.getElementById('view-product-modal');
+
+        if (event.target === addModal) closeAddProductModal();
+        if (event.target === viewModal) closeViewProductModal();
+    }
+</script>
+{% endblock %}

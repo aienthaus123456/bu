@@ -1,0 +1,319 @@
+{% extends "base.html" %}
+
+{% block title %}Scanner - AI Product Scanner{% endblock %}
+
+{% block content %}
+<div class="scanner-container">
+    <h1>Scan Product</h1>
+    <p class="subtitle">Take a photo or upload an image to identify the product</p>
+
+    <div class="scanner-box">
+        <!-- Camera View -->
+        <div id="camera-container" class="camera-container">
+            <video id="video" autoplay playsinline></video>
+            <canvas id="canvas" style="display: none;"></canvas>
+            <div id="camera-overlay" class="camera-overlay">
+                <div class="scan-frame"></div>
+            </div>
+        </div>
+
+        <!-- Preview for uploaded images -->
+        <div id="preview-container" class="preview-container" style="display: none;">
+            <img id="preview-image" src="" alt="Preview">
+        </div>
+
+        <!-- Controls -->
+        <div class="scanner-controls">
+            <button id="btn-camera" class="btn btn-primary" onclick="startCamera()">
+                <span class="icon">📷</span> Use Camera
+            </button>
+            <button id="btn-capture" class="btn btn-success" onclick="capturePhoto()" style="display: none;">
+                <span class="icon">📸</span> Capture
+            </button>
+            <label class="btn btn-secondary">
+                <span class="icon">📁</span> Upload Image
+                <input type="file" id="file-input" accept="image/*" onchange="handleFileUpload(event)" hidden>
+            </label>
+            <button id="btn-scan" class="btn btn-primary" onclick="scanImage()" style="display: none;">
+                <span class="icon">🔍</span> Identify Product
+            </button>
+        </div>
+    </div>
+
+    <!-- Results Section -->
+    <div id="results-section" class="results-section" style="display: none;">
+        <h2>Scan Results</h2>
+        <div id="results-container" class="results-container">
+            <!-- Results will be inserted here -->
+        </div>
+    </div>
+
+    <!-- Quick Add Modal -->
+    <div id="quick-add-modal" class="modal" style="display: none;">
+        <div class="modal-content">
+            <span class="close-btn" onclick="closeQuickAddModal()">&times;</span>
+            <h2>Add New Product</h2>
+            <p>This product wasn't recognized. Add it to the database:</p>
+            <form id="quick-add-form" onsubmit="submitQuickAdd(event)">
+                <div class="form-group">
+                    <label for="product-name">Product Name *</label>
+                    <input type="text" id="product-name" name="name" required>
+                </div>
+                <div class="form-group">
+                    <label for="product-sku">SKU / Barcode</label>
+                    <input type="text" id="product-sku" name="sku">
+                </div>
+                <div class="form-group">
+                    <label for="product-price">Price</label>
+                    <input type="number" id="product-price" name="price" step="0.01">
+                </div>
+                <div class="form-group">
+                    <label for="product-category">Category</label>
+                    <input type="text" id="product-category" name="category">
+                </div>
+                <input type="hidden" id="quick-add-image" name="image">
+                <button type="submit" class="btn btn-success btn-block">Add Product</button>
+            </form>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    let currentImageBlob = null;
+    let stream = null;
+
+    async function startCamera() {
+        try {
+            const video = document.getElementById('video');
+            const cameraContainer = document.getElementById('camera-container');
+            const previewContainer = document.getElementById('preview-container');
+            const btnCamera = document.getElementById('btn-camera');
+            const btnCapture = document.getElementById('btn-capture');
+            const btnScan = document.getElementById('btn-scan');
+
+            stream = await navigator.mediaDevices.getUserMedia({
+                video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } }
+            });
+
+            video.srcObject = stream;
+            cameraContainer.style.display = 'block';
+            previewContainer.style.display = 'none';
+            btnCamera.style.display = 'none';
+            btnCapture.style.display = 'inline-flex';
+            btnScan.style.display = 'none';
+
+            hideResults();
+        } catch (err) {
+            alert('Could not access camera. Please use file upload instead.');
+            console.error('Camera error:', err);
+        }
+    }
+
+    function capturePhoto() {
+        const video = document.getElementById('video');
+        const canvas = document.getElementById('canvas');
+        const previewContainer = document.getElementById('preview-container');
+        const previewImage = document.getElementById('preview-image');
+        const cameraContainer = document.getElementById('camera-container');
+        const btnCapture = document.getElementById('btn-capture');
+        const btnCamera = document.getElementById('btn-camera');
+        const btnScan = document.getElementById('btn-scan');
+
+        // Set canvas size to video size
+        canvas.width = video.videoWidth;
+        canvas.height = video.videoHeight;
+
+        // Draw video frame to canvas
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(video, 0, 0);
+
+        // Convert to blob
+        canvas.toBlob((blob) => {
+            currentImageBlob = blob;
+            previewImage.src = URL.createObjectURL(blob);
+            previewContainer.style.display = 'block';
+            cameraContainer.style.display = 'none';
+            btnCapture.style.display = 'none';
+            btnCamera.style.display = 'inline-flex';
+            btnScan.style.display = 'inline-flex';
+
+            // Stop camera stream
+            if (stream) {
+                stream.getTracks().forEach(track => track.stop());
+                stream = null;
+            }
+        }, 'image/jpeg', 0.9);
+    }
+
+    function handleFileUpload(event) {
+        const file = event.target.files[0];
+        if (!file) return;
+
+        const previewContainer = document.getElementById('preview-container');
+        const previewImage = document.getElementById('preview-image');
+        const cameraContainer = document.getElementById('camera-container');
+        const btnCapture = document.getElementById('btn-capture');
+        const btnCamera = document.getElementById('btn-camera');
+        const btnScan = document.getElementById('btn-scan');
+
+        currentImageBlob = file;
+        previewImage.src = URL.createObjectURL(file);
+        previewContainer.style.display = 'block';
+        cameraContainer.style.display = 'none';
+        btnCapture.style.display = 'none';
+        btnCamera.style.display = 'inline-flex';
+        btnScan.style.display = 'inline-flex';
+
+        // Stop camera stream if active
+        if (stream) {
+            stream.getTracks().forEach(track => track.stop());
+            stream = null;
+        }
+
+        hideResults();
+    }
+
+    async function scanImage() {
+        if (!currentImageBlob) {
+            alert('Please capture or upload an image first');
+            return;
+        }
+
+        const btnScan = document.getElementById('btn-scan');
+        btnScan.disabled = true;
+        btnScan.innerHTML = '<span class="icon">⏳</span> Scanning...';
+
+        try {
+            const formData = new FormData();
+            formData.append('image', currentImageBlob);
+
+            const response = await fetch('/api/scan', {
+                method: 'POST',
+                body: formData
+            });
+
+            const data = await response.json();
+            displayResults(data);
+
+        } catch (error) {
+            console.error('Scan error:', error);
+            alert('Error scanning image. Please try again.');
+        } finally {
+            btnScan.disabled = false;
+            btnScan.innerHTML = '<span class="icon">🔍</span> Identify Product';
+        }
+    }
+
+    function displayResults(data) {
+        const resultsSection = document.getElementById('results-section');
+        const resultsContainer = document.getElementById('results-container');
+
+        resultsSection.style.display = 'block';
+
+        if (data.success && data.matches.length > 0) {
+            let html = '';
+            data.matches.forEach((match, index) => {
+                const isTopMatch = index === 0;
+                html += `
+                    <div class="result-card ${isTopMatch ? 'top-match' : ''}">
+                        ${isTopMatch ? '<span class="badge">Best Match</span>' : ''}
+                        <h3>${match.product_name}</h3>
+                        <div class="result-details">
+                            <p><strong>Confidence:</strong> ${match.confidence}%</p>
+                            ${match.sku ? `<p><strong>SKU:</strong> ${match.sku}</p>` : ''}
+                            ${match.price ? `<p><strong>Price:</strong> $${match.price.toFixed(2)}</p>` : ''}
+                            ${match.category ? `<p><strong>Category:</strong> ${match.category}</p>` : ''}
+                        </div>
+                        <div class="result-actions">
+                            <button class="btn btn-sm btn-primary" onclick="selectProduct(${match.product_id})">
+                                Select for POS
+                            </button>
+                        </div>
+                    </div>
+                `;
+            });
+            resultsContainer.innerHTML = html;
+        } else {
+            resultsContainer.innerHTML = `
+                <div class="no-results">
+                    <p>${data.message}</p>
+                    <button class="btn btn-success" onclick="showQuickAddModal()">
+                        <span class="icon">➕</span> Add This Product
+                    </button>
+                </div>
+            `;
+        }
+    }
+
+    function hideResults() {
+        document.getElementById('results-section').style.display = 'none';
+    }
+
+    function selectProduct(productId) {
+        // This can be customized to integrate with your POS system
+        // For example, you could call a POS API or copy to clipboard
+        alert(`Product ID ${productId} selected!\n\nIntegrate this with your POS system's API.`);
+
+        // Example: Send to POS via custom event
+        window.dispatchEvent(new CustomEvent('productSelected', {
+            detail: { productId: productId }
+        }));
+    }
+
+    function showQuickAddModal() {
+        document.getElementById('quick-add-modal').style.display = 'flex';
+    }
+
+    function closeQuickAddModal() {
+        document.getElementById('quick-add-modal').style.display = 'none';
+        document.getElementById('quick-add-form').reset();
+    }
+
+    async function submitQuickAdd(event) {
+        event.preventDefault();
+
+        if (!currentImageBlob) {
+            alert('No image available. Please capture or upload an image first.');
+            return;
+        }
+
+        const formData = new FormData();
+        formData.append('name', document.getElementById('product-name').value);
+        formData.append('sku', document.getElementById('product-sku').value);
+        formData.append('price', document.getElementById('product-price').value);
+        formData.append('category', document.getElementById('product-category').value);
+        formData.append('image', currentImageBlob);
+
+        try {
+            const response = await fetch('/api/quick-add', {
+                method: 'POST',
+                body: formData
+            });
+
+            const data = await response.json();
+
+            if (data.success) {
+                alert('Product added successfully!');
+                closeQuickAddModal();
+                // Re-scan to show the new product
+                scanImage();
+            } else {
+                alert('Error adding product: ' + (data.detail || 'Unknown error'));
+            }
+        } catch (error) {
+            console.error('Error:', error);
+            alert('Error adding product. Please try again.');
+        }
+    }
+
+    // Close modal when clicking outside
+    window.onclick = function(event) {
+        const modal = document.getElementById('quick-add-modal');
+        if (event.target === modal) {
+            closeQuickAddModal();
+        }
+    }
+</script>
+{% endblock %}

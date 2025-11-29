@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+
+{% block title %}Scan History - AI Product Scanner{% endblock %}
+
+{% block content %}
+<div class="history-container">
+    <h1>Scan History</h1>
+    <p class="subtitle">Recent product scans and identifications</p>
+
+    <div id="history-list" class="history-list">
+        {% if history %}
+            {% for scan in history %}
+            <div class="history-item">
+                <div class="history-time">
+                    {{ scan.scanned_at }}
+                </div>
+                <div class="history-details">
+                    {% if scan.product_name %}
+                        <h3>{{ scan.product_name }}</h3>
+                        {% if scan.price %}
+                            <p class="price">${{ "%.2f"|format(scan.price) }}</p>
+                        {% endif %}
+                    {% else %}
+                        <h3 class="unknown">Unknown Product</h3>
+                    {% endif %}
+                    <p class="confidence">Confidence: {{ "%.1f"|format(scan.confidence * 100) }}%</p>
+                </div>
+                <div class="confidence-bar">
+                    <div class="confidence-fill" style="width: {{ scan.confidence * 100 }}%"></div>
+                </div>
+            </div>
+            {% endfor %}
+        {% else %}
+            <div class="empty-state">
+                <span class="icon large">📊</span>
+                <h3>No Scans Yet</h3>
+                <p>Start scanning products to see your history here.</p>
+                <a href="/" class="btn btn-primary">Go to Scanner</a>
+            </div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}
